@@ -23,6 +23,12 @@ async function session(name, sha) {
   const dig = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   if ([...dig].map((x) => x.toString(16).padStart(2, "0")).join("") !== sha)
     throw new Error("模型完整性检查未通过，请刷新重试。");
+  if (
+    typeof startSecondView === "function" &&
+    !self.mirrorOnly &&
+    name.includes("yolox")
+  )
+    startSecondView(bytes.slice(0));
   const api = await ort.InferenceSession.create(bytes, {
     executionProviders: ["wasm"],
     graphOptimizationLevel: "all",
@@ -159,7 +165,25 @@ self.onmessage = async ({ data: { img, opts } }) => {
     img.close();
   }
 };
-const prepare = () => Promise.all([gridNet(), clipNet()]);
+const prepare = async () => {
+  await Promise.all([gridNet(), clipNet()]);
+  if (typeof helper !== "undefined" && helper && finish) {
+    let timeout;
+    try {
+      await Promise.race([
+        ready,
+        new Promise((resolve) => {
+          timeout = setTimeout(() => {
+            abandon();
+            resolve();
+          }, 6000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+};
 async function clip(img, rect) {
   const api = await clipNet();
   const x = rgb(pixels(img, rect), 224, true);
@@ -167,6 +191,67 @@ async function clip(img, rect) {
   const scores = [...output[api.outputNames[0]].data];
   if (!scores.every(Number.isFinite)) throw new Error("比对结果无效。");
   return scores;
+}
+// Run the two independent orientations in parallel on capable devices.
+// The helper receives a copy of the already-verified weights, never the file name.
+let helper = null,
+  ready = null,
+  finish = null,
+  reply = null;
+function abandon() {
+  helper?.terminate();
+  helper = null;
+  finish?.(false);
+  finish = null;
+  reply?.(null);
+  reply = null;
+}
+function startSecondView(bytes) {
+  if (
+    typeof Worker === "undefined" ||
+    (navigator.hardwareConcurrency || 1) < 4 ||
+    (navigator.deviceMemory || 8) < 4
+  )
+    return;
+  try {
+    helper = new Worker("./mirror.js");
+    ready = new Promise((ok) => {
+      finish = ok;
+    });
+    helper.onmessage = ({ data }) => {
+      if (data.ready) {
+        finish?.(true);
+        finish = null;
+      } else if (data.rows) {
+        reply?.(data.rows);
+        reply = null;
+      } else abandon();
+    };
+    helper.onerror = (e) => {
+      e.preventDefault();
+      abandon();
+    };
+    helper.postMessage({ bytes }, [bytes]);
+  } catch {
+    abandon();
+  }
+}
+async function parallelView(img) {
+  if (!helper || !(await ready)) return null;
+  const copy = await createImageBitmap(img);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => abandon(), 6000);
+    reply = (v) => {
+      clearTimeout(timer);
+      resolve(v);
+    };
+    try {
+      helper.postMessage({ img: copy }, [copy]);
+    } catch {
+      copy.close();
+      abandon();
+    }
+  });
 }
 const clipNet = () =>
   session(
@@ -204,8 +289,10 @@ function neutral(img, box) {
   return [n / 9216, a / 1232, c / 1232];
 }
 async function analyze(img) {
-  const one = await boxes(img, 43, 0.005),
-    other = await boxes(img, 43, 0.005, full, true);
+  const otherPending = parallelView(img).catch(() => null);
+  const one = await boxes(img, 43, 0.005);
+  const other =
+    (await otherPending) || (await boxes(img, 43, 0.005, full, true));
   const list = [];
   for (const [src, ref] of [
     [one, other],

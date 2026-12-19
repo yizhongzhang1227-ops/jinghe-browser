@@ -8,7 +8,7 @@
 
 从公开仓库下载 main 分支，在本目录执行 `python3 -m http.server 8080 --bind 127.0.0.1`，再从同一台电脑打开 `http://127.0.0.1:8080/`。文件齐备可断网运行。建议使用桌面 Chrome 或 Edge，8 GB 内存。浏览器需支持 WebAssembly SIMD、Web Worker、OffscreenCanvas 和 Web Crypto。第一次分析从同一站点读取权重，校验 SHA-256 后在本机推理。网络和硬件会影响耗时。无需账号、API 密钥、数据库或外部推理服务。
 
-界面与运行规则采用原生 HTML、CSS、JavaScript。在 engine.js 中使用 ONNX Runtime Web 1.22.0 单线程 WASM。权重与运行时分别保留上游许可，见 models/ 与 runtime/。YOLOX-S 解码复用潮尺 MIT 代码。浏览器端仅保留当次会话，导出不含原始图像或文件名。
+界面与运行规则采用原生 HTML、CSS、JavaScript。在 engine.js 中使用 ONNX Runtime Web 1.22.0 每个 Worker 使用单线程 WASM。在支持的多核设备上，原图与镜像并行执行；低资源设备或辅助线程未就绪时按顺序执行。权重与运行时分别保留上游许可，见 models/ 与 runtime/。YOLOX-S 解码复用潮尺 MIT 代码。浏览器端仅保留当次会话，导出不含原始图像或文件名。
 
 ## 区域定位 · YOLOX-S [1, 2]
 
@@ -40,3 +40,7 @@ wkcn · a2a8c6eaa2549ad66eb7c31b85022bf58273a26c · MIT。网页沿用本题从�
 2. [OpenCV Zoo · YOLOX-S 模型、许可及修订](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox)
 3. [Wu 等，TinyCLIP: CLIP Distillation via Affinity Mimicking and Weight Inheritance](https://arxiv.org/abs/2309.12314)
 4. [wkcn · TinyCLIP 模型卡和权重修订](https://huggingface.co/wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M/tree/a2a8c6eaa2549ad66eb7c31b85022bf58273a26c)
+
+## 浏览器端回归
+
+在同一台电脑的 Chrome 上用 9 张已获准的合成测试图片，逐一核对两种执行方式输出的框坐标、得分和筛除原因，结果完全一致。顺序模式平均 1051 ms，最慢 1196 ms；并行模式平均 615 ms，最慢 679 ms。计时范围为模型就绪后的检测和复核阶段，不包含首次加载、网络下载、解码及界面绘制。该小样本结果不能代表其他设备和完整测试集。运行时如实显示单张用时。
