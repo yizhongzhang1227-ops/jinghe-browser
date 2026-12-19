@@ -1,0 +1,3 @@
+b71cc436cfdcaa18c966032a468f0bacc5d3193b69cd48d4e2b8d2f67d8422d3  models/jinghe-tinyclip-7.onnx
+c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063  models/object_detection_yolox_2022nov.onnx
+71aef04959c5c1b6de461b6538e2058e306610034a85aad2742d0c7fd4533fe4  runtime/ort-wasm-simd-threaded.wasm
